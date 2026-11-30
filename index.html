@@ -222,7 +222,7 @@ const lsGet=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){
 const lsSet=(k,v)=>{try{v==null?localStorage.removeItem(k):localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 
 /* ---------- 食物庫（每 1 份的估算值：kcal, 蛋白質, 碳水, 脂肪）---------- */
-const CATS=[['plan','計劃餐'],['staple','主食'],['protein','肉蛋奶'],['veg','蔬果'],['fat','油・醬・果仁'],['out','外出用餐'],['drink','飲品零食'],['mine','我的']];
+const CATS=[['recent','最近'],['plan','計劃餐'],['brand','包裝食品'],['staple','主食'],['protein','肉蛋奶'],['veg','蔬果'],['fat','油・醬・果仁'],['out','外出用餐'],['drink','飲品零食'],['mine','我的']];
 const RAW={
 plan:[
 ['早A 香蕉花生醬蛋白燕麥','1份',550,37,72,14,'燕麥5湯匙＋燕麥奶¾杯＋蛋白粉1勺＋香蕉1條＋花生醬⅔湯匙'],
@@ -274,6 +274,8 @@ out:[
 ['麥當勞 巨無霸','1個',550,25,45,30],['麥當勞 魚柳包','1個',330,14,38,14],
 ['麥當勞 中薯條','1份',330,4,43,16],['麥樂雞','6件',260,15,16,15],
 ['便利店三文治','1件',300,12,30,14],['飯團','1個',180,5,37,2]],
+brand:[
+['維他低糖燕麥豆奶','100ml',36,1.5,4.8,1.2,'按營養標籤'],['日清即食麵（不喝湯）','1包（81g）',321,6.8,51.6,9.5,'按營養標籤，已扣湯粉']],
 drink:[
 ['奶茶／咖啡（正常糖）','1杯',150,3,22,5],['奶茶／咖啡（無糖）','1杯',80,3,5,5],['檸茶（正常糖）','1杯',120,0,30,0],
 ['珍珠奶茶','1杯（中）',350,3,65,9],['汽水','1罐',140,0,39,0],['零系汽水','1罐',1,0,0,0],
@@ -454,13 +456,15 @@ let SH={};
 function showSheet(html){sheet.innerHTML='<div class="bg" data-a="close"></div><div class="in" role="dialog" aria-modal="true">'+html+'</div>';sheet.classList.add('show');document.body.style.overflow='hidden'}
 function closeSheet(){if(SH&&SH.ctl)SH.ctl.abort();if(SH&&SH.urls)SH.urls.forEach(u=>URL.revokeObjectURL(u));sheet.classList.remove('show');sheet.innerHTML='';document.body.style.overflow='';SH={}}
 function sumItems(items){const t=totals({food:items});return{k:t.k,p:t.p,c:t.c,f:t.f}}
-function allFoods(){const s=st();return FOODS.concat((s.custom||[]).map(x=>Object.assign({},x,{cat:'mine'})),(s.combos||[]).map(c=>Object.assign({},c,sumItems(c.items),{cat:'mine',combo:1,u:'組合',note:c.items.map(i=>i.n).join('、')})))}
-function openAdd(m){SH={mode:'add',meal:m,cat:'plan',q:'',pick:null,qty:1};
+function recentFoods(){const seen={},out=[];
+  Object.keys(S.docs).filter(k=>k[0]==='d').sort().reverse().forEach(k=>(S.docs[k].food||[]).slice().reverse().forEach(x=>{const key=x.n+'|'+x.u;if(seen[key]||out.length>=30)return;seen[key]=1;out.push({id:'r:'+key,cat:'recent',n:x.n,u:x.u,k:x.k,p:x.p,c:x.c,f:x.f,lastQ:+x.q||1,note:`上次 ${fq(x.q)} 份 · ${md(S.docs[k].date)}`})}));return out}
+function allFoods(){const s=st();return recentFoods().concat(FOODS,(s.custom||[]).map(x=>Object.assign({},x,{cat:'mine'})),(s.combos||[]).map(c=>Object.assign({},c,sumItems(c.items),{cat:'mine',combo:1,u:'組合',note:c.items.map(i=>i.n).join('、')})))}
+function openAdd(m){SH={mode:'add',meal:m,cat:recentFoods().length?'recent':'plan',q:'',pick:null,qty:1};
   showSheet(`<div class="sh-h"><b>加到「${MEALN[m]}」</b><button class="btn sm ghost" data-a="close">關閉</button></div><div class="sh-s"><input id="fsearch" type="search" placeholder="搜尋：雞胸、兩餸飯、奶茶…" autocomplete="off"><div class="chips" id="fchips"></div></div><div class="sh-b" id="flist"></div><div class="pick" id="fpick" hidden></div>`);renderList()}
 function renderList(){
   $('#fchips').innerHTML=CATS.map(([k,l])=>`<button class="chip ${!SH.q&&SH.cat===k?'on':''}" data-a="cat" data-c="${k}">${l}</button>`).join('');
-  const q=SH.q.toLowerCase(),list=allFoods().filter(f=>q?f.n.toLowerCase().includes(q):f.cat===SH.cat);
-  $('#flist').innerHTML=(list.length?'<ul class="items">'+list.map(f=>`<li><button class="fi" data-a="pick" data-id="${esc(f.id)}"><span><b>${esc(f.n)}</b><small>${esc(f.u)}${f.note?' · '+esc(f.note):''}</small></span><span class="kc">${r0(f.k)}<small> kcal</small></span></button></li>`).join('')+'</ul>':`<p class="empty">${SH.cat==='mine'&&!q?'未有自訂食物或常用組合。':'找不到。'}</p>`)+`<div class="acts"><button class="btn ghost" data-a="custom">＋ 自訂食物${q?`「${esc(SH.q)}」`:''}</button></div>`;
+  const q=SH.q.toLowerCase(),list=allFoods().filter(f=>q?f.cat!=='recent'&&f.n.toLowerCase().includes(q):f.cat===SH.cat);
+  $('#flist').innerHTML=(list.length?'<ul class="items">'+list.map(f=>`<li><button class="fi" data-a="pick" data-id="${esc(f.id)}"><span><b>${esc(f.n)}</b><small>${esc(f.u)}${f.note?' · '+esc(f.note):''}</small></span><span class="kc">${r0(f.k)}<small> kcal</small></span></button></li>`).join('')+'</ul>':`<p class="empty">${SH.cat==='mine'&&!q?'未有自訂食物或常用組合。':SH.cat==='recent'&&!q?'未有記錄。':'找不到。'}</p>`)+`<div class="acts"><button class="btn ghost" data-a="custom">＋ 自訂食物${q?`「${esc(SH.q)}」`:''}</button></div>`;
 }
 function pickHTML(f,btn){const q=SH.qty;return `<div class="mh"><b>${esc(f.n)}</b><span>${esc(f.u)}</span></div>
 <div class="qty"><button class="qb" data-a="qm" aria-label="減">−</button><input id="qin" inputmode="decimal" value="${q}" aria-label="份數"><button class="qb" data-a="qp" aria-label="加">＋</button>${[0.5,1,1.5,2].map(v=>`<button class="chip" data-a="qset" data-v="${v}">${fq(v)}</button>`).join('')}</div>
@@ -469,10 +473,17 @@ function renderPV(f){const q=SH.qty;$('#pv').innerHTML=`<b>${r0(f.k*q)}</b> kcal
 function curFood(){return SH.mode==='edit'?SH.item:allFoods().find(f=>f.id===SH.pick)}
 function openEdit(id){const dd=day(S.sel),it=(dd.food||[]).find(x=>x.id===id);if(!it)return;SH={mode:'edit',item:it,qty:+it.q};
   showSheet(`<div class="sh-h"><b>修改份量</b><button class="btn sm ghost" data-a="close">關閉</button></div><div class="pick" id="fpick">${pickHTML(it,'<div class="acts"><button class="btn primary" data-a="upd">更新</button><button class="btn ghost" data-a="fdel">刪除</button></div>')}</div>`);renderPV(it)}
-function openCustom(){const pre=SH.q||'';SH.mode='custom';
-  $('#fpick').hidden=true;$('#flist').innerHTML=`<form id="cform" style="display:grid;gap:10px;padding-top:6px"><label>名稱<input name="n" required value="${esc(pre)}"></label><label>每份份量<input name="u" required placeholder="例如：1包、1碗、1件"></label>
+function openCustom(){const pre=SH.cname!==undefined?SH.cname:(SH.q||'');SH.mode='custom';SH.cm=SH.cm||'serv';
+  const per=SH.cm==='100';
+  $('#fpick').hidden=true;$('#flist').innerHTML=`<div class="chips" style="padding-top:4px"><button class="chip ${per?'':'on'}" data-a="cmode" data-v="serv">按每份</button><button class="chip ${per?'on':''}" data-a="cmode" data-v="100">按每 100 g／ml（照抄標籤）</button></div>
+<form id="cform" style="display:grid;gap:10px;padding-top:6px"><label>名稱<input name="n" required value="${esc(pre)}"></label>
+${per?`<div class="g2"><label>單位<select name="unit"><option value="ml">ml（飲品）</option><option value="g">g（食物）</option></select></label><label>實際吃了多少<input name="amt" inputmode="decimal" required placeholder="例如 300"></label></div>`:`<label>每份份量<input name="u" required placeholder="例如：1包、1碗、1件"></label>`}
+<p class="mute" style="margin:0">${per?'以下填標籤上「每 100 g／ml」的數值：':'以下填每份的數值：'}</p>
 <div class="g4"><label>kcal<input name="k" inputmode="decimal" required></label><label>蛋白質 g<input name="p" inputmode="decimal" value="0"></label><label>碳水 g<input name="c" inputmode="decimal" value="0"></label><label>脂肪 g<input name="f" inputmode="decimal" value="0"></label></div>
-<label class="cb"><input type="checkbox" name="keep" checked> 儲存到「我的」</label><p class="mute">包裝食物按營養標籤的「每份」數值填寫；最少填熱量和蛋白質。</p><button class="btn primary wide">加入${MEALN[SH.meal]}</button></form>`}
+<p class="pv" id="cprev" style="margin:0"></p>
+<label class="cb"><input type="checkbox" name="keep" checked> 儲存到「我的」</label><button class="btn primary wide">加入${MEALN[SH.meal]}</button></form>`;cPrev()}
+function cPrev(){const f=$('#cform'),o=$('#cprev');if(!f||!o)return;const g=k=>parseFloat(f[k]&&f[k].value)||0;
+  if(SH.cm!=='100'){o.textContent='';return}const q=g('amt')/100;o.innerHTML=q>0?`實際攝取：<b>${r0(g('k')*q)}</b> kcal · 蛋白質 ${r1(g('p')*q)} g · 碳水 ${r1(g('c')*q)} g · 脂肪 ${r1(g('f')*q)} g`:''}
 function guessMeal(){const h=new Date().getHours();return h<11?'b':h<15?'l':h>=17&&h<22?'d':'s'}
 function openPhoto(m){SH={mode:'photo',meal:m||guessMeal(),blobs:[],urls:[],res:null,busy:false,ctl:null};
   showSheet(`<div class="sh-h"><b>拍照記錄</b><button class="btn sm ghost" data-a="close">關閉</button></div><div class="sh-b" id="phbody"></div>`);renderPhoto()}
@@ -518,7 +529,7 @@ function summary(){
   for(let i=27;i>=0;i--){const d=addDays(end,-i),x=S.docs[dayKey(d)];if(!x)continue;const t=totals(x),h=(x.food||[]).length;
     L.push([d,x.weight??'',x.waist??'',h?r0(t.k):'',h?r0(t.p):'',h?r0(t.c):'',h?r0(t.f):'',x.steps??'',(x.cardio||[]).reduce((a,c)=>a+(+c.min||0),0)||'',Object.keys(x.supp||{}).filter(k=>x.supp[k]).join('+')].join('|'))}
   L.push('','訓練：');
-  workouts().filter(w=>w.date>=from).reverse().forEach(w=>L.push(`${w.date} ${TPL[w.tpl]?tname(w.tpl):w.name}：`+(w.ex||[]).map(e=>e.n+' '+e.sets.map(x=>(x.kg?r1(x.kg)+'×':'')+r0(x.reps)).join(',')).join('；')+(w.note?`（${w.note}）`:'')));
+  workouts().filter(w=>w.date>=from).reverse().forEach(w=>L.push(`${w.date} ${TPL[w.tpl]?tname(w.tpl):w.name}：`+(w.ex||[]).map(e=>e.n+' '+e.sets.map(x=>(x.kg?(x.kg<0?'輔助'+r1(-x.kg):r1(x.kg))+'×':'')+r0(x.reps)).join(',')).join('；')+(w.note?`（${w.note}）`:'')));
   return L.join('\n');
 }
 function copyText(t,msg){const ta=$('#dump');const show=()=>{if(!ta)return;ta.hidden=false;ta.value=t;ta.focus();ta.select();toast('請手動複製下方文字')};
@@ -533,10 +544,15 @@ function doImport(){
   list.slice(0,60).forEach(x=>{if(!x||!x.n)return;const d=/^\d{4}-\d\d-\d\d$/.test(x.d)?x.d:S.sel,m=MEALN[x.m]?x.m:guessMeal();
     const it={id:uid(),n:String(x.n).slice(0,40),u:String(x.u||'1份').slice(0,30),q:Math.max(0.25,num(x.q)||1),k:num(x.k),p:num(x.p),c:num(x.c),f:num(x.f),m};
     if(!(it.k>0||it.p>0))return;(by[d]=by[d]||[]).push(it);n++});
-  if(!n){toast('匯入碼內沒有食物項目');return}
-  Object.keys(by).forEach(d=>{const dd=day(d);dd.food=(dd.food||[]).concat(by[d]);saveDay(d,dd)});
+  if(!n&&!(Array.isArray(o.remove)&&o.remove.length)){toast('匯入碼內沒有食物項目');return}
+  const rm=Array.isArray(o.remove)?o.remove:[];let nr=0;
+  rm.forEach(x=>{if(!x||!x.n)return;const d=/^\d{4}-\d\d-\d\d$/.test(x.d)?x.d:S.sel;(by[d]=by[d]||[])});
+  Object.keys(by).forEach(d=>{const dd=day(d),before=(dd.food||[]).length;let food=dd.food||[];
+    if(o.replace)food=food.filter(e=>!by[d].some(x=>x.m===e.m&&x.n===e.n));
+    food=food.filter(e=>!rm.some(x=>x&&(/^\d{4}-\d\d-\d\d$/.test(x.d)?x.d:S.sel)===d&&x.n===e.n&&(!x.m||x.m===e.m)));
+    nr+=before-food.length;dd.food=food.concat(by[d]);saveDay(d,dd)});
   const ds=Object.keys(by);if(ds.length===1&&S.sel!==ds[0]){S.sel=ds[0];render(true)}
-  closeSheet();toast(`已匯入 ${n} 項食物`);
+  closeSheet();toast(`已匯入 ${n} 項${nr?`，取代或刪除 ${nr} 項`:''}`);
 }
 function addItems(items){const dd=day(S.sel);dd.food=(dd.food||[]).concat(items);saveDay(S.sel,dd)}
 const toItem=(f,q,m)=>({id:uid(),n:f.n,u:f.u,q:r1(q*100)/100,k:+f.k,p:+f.p,c:+f.c,f:+f.f,m});
@@ -552,6 +568,9 @@ function sugg(e,lp,s){
   if(!lp)return{kg:()=>s.startKg[e.n]??(e.bw?0:''),reps:()=>e.r[1],hint:s.pb[e.n]?`由 ${s.startKg[e.n]} kg 開始，每組達 ${e.r[1]} 下便加 ${e.inc} kg（PB ${s.pb[e.n]} kg）`:''};
   const top=lp.sets.slice(0,e.s),allTop=top.length>=e.s&&top.every(x=>x.reps>=e.r[1]),maxKg=Math.max(...lp.sets.map(x=>+x.kg||0));
   const at=j=>lp.sets[j]||lp.sets[lp.sets.length-1];
+  const assisted=lp.sets.every(x=>(+x.kg||0)<0);
+  if(assisted){const mn=Math.min(...lp.sets.map(x=>+x.kg)),nx=Math.min(0,mn+(e.inc||2.5));
+    return{kg:j=>allTop?nx:at(j).kg,reps:j=>allTop?e.r[0]:at(j).reps,hint:allTop?(nx===0?`上次每組均達 ${e.r[1]} 下，今次試不用輔助`:`上次每組均達 ${e.r[1]} 下，今次減少輔助至 ${-nx} kg`):`維持輔助 ${-mn} kg，每組爭取多 1 下`}}
   let hint;
   if(allTop&&maxKg>0&&e.inc)hint=`上次每組均達 ${e.r[1]} 下，今次試 ${r1(maxKg+e.inc)} kg`;
   else if(allTop)hint=`上次每組均達上限，今次每組多做 1 下`;
@@ -578,11 +597,11 @@ function planBlock(d){
 function vEditor(){
   const D=S.draft,ws=workouts(),s=st();
   return `<h2 class="sec" style="margin-top:6px">${esc(D.name)}</h2><p class="mute">${fmtDate(D.date)} · 完成一組按 ✓，自動開始休息計時。</p>
-${D.ex.map((e,i)=>{const lp=lastPerf(e.n,ws),g=sugg(e,lp,s);
+${D.ex.map((e,i)=>{const lp=lastPerf(e.n,ws),g=sugg(e,lp,s);if(e.bw&&e.assist===undefined)e.assist=!!(lp&&lp.sets.every(x=>(+x.kg||0)<0));const ab=v=>e.assist&&v!==''&&v!=null?Math.abs(v):v;
 return `<div class="ex"><div class="exh"><div><b>${esc(e.n)}${e.opt?'<em>可選</em>':''}</b><span class="mute">${e.sets.length} 組 × ${e.r[0]}–${e.r[1]} ${e.sec?'秒':'下'} · 休息 ${restTxt(e.rest)}</span></div><button class="x" data-a="exdel" data-i="${i}" aria-label="移除動作">×</button></div>
-${lp?`<div class="last">上次 ${md(lp.date)}：${lp.sets.map(x=>(x.kg?r1(x.kg)+'×':'')+x.reps).join('、')}</div>`:''}${e.bw?'<div class="last">自身體重填 0，負重填正數，輔助填負數。</div>':''}${e.per?'<div class="last">啞鈴填每邊重量。</div>':''}${e.alt?`<div class="last">${esc(e.alt)}</div>`:''}
+${lp?`<div class="last">上次 ${md(lp.date)}：${lp.sets.map(x=>(x.kg?(x.kg<0?'輔助'+r1(-x.kg):r1(x.kg))+'×':'')+x.reps).join('、')}</div>`:''}${e.bw?`<div class="acts" style="margin-top:6px"><button class="chip ${e.assist?'on':''}" data-a="assist" data-i="${i}">${e.assist?'輔助模式 ✓':'使用輔助機'}</button></div><div class="last">${e.assist?'填輔助機的重量。':'自身體重填 0，負重填加重的重量。'}</div>`:''}${e.per?'<div class="last">啞鈴填每邊重量。</div>':''}${e.alt?`<div class="last">${esc(e.alt)}</div>`:''}
 ${g.hint?`<div class="hint">${esc(g.hint)}</div>`:''}
-${e.sets.map((x,j)=>`<div class="set ${x.ok?'ok':''}"><span class="sn">${j+1}</span><input data-i="${i}" data-j="${j}" data-k="kg" inputmode="decimal" placeholder="${esc(g.kg(j))}" value="${esc(x.kg)}" aria-label="第${j+1}組重量"><span class="u2">kg ×</span><input data-i="${i}" data-j="${j}" data-k="reps" inputmode="numeric" placeholder="${esc(g.reps(j))}" value="${esc(x.reps)}" aria-label="第${j+1}組次數"><span>${e.sec?'秒':'下'}</span><button class="chk" data-a="ok" data-i="${i}" data-j="${j}" aria-label="完成這組">✓</button></div>`).join('')}
+${e.sets.map((x,j)=>`<div class="set ${x.ok?'ok':''}"><span class="sn">${j+1}</span><input data-i="${i}" data-j="${j}" data-k="kg" inputmode="decimal" placeholder="${esc(ab(g.kg(j)))}" value="${esc(x.kg)}" aria-label="第${j+1}組重量"><span class="u2">${e.assist?'輔助 kg ×':'kg ×'}</span><input data-i="${i}" data-j="${j}" data-k="reps" inputmode="numeric" placeholder="${esc(g.reps(j))}" value="${esc(x.reps)}" aria-label="第${j+1}組次數"><span>${e.sec?'秒':'下'}</span><button class="chk" data-a="ok" data-i="${i}" data-j="${j}" aria-label="完成這組">✓</button></div>`).join('')}
 <div class="acts"><button class="btn ghost sm" data-a="setadd" data-i="${i}">＋1組</button><button class="btn ghost sm" data-a="setdel" data-i="${i}">−1組</button></div></div>`}).join('')}
 <section class="card"><h3>加動作</h3><div style="display:flex;gap:8px"><input id="exname" placeholder="例如：夾胸機、啞鈴划船"><button class="btn" data-a="exadd">加入</button></div>
 <label style="margin-top:12px">備註<textarea id="dnote" placeholder="精神、睡眠、身體狀況…">${esc(D.note)}</textarea></label>
@@ -595,7 +614,7 @@ function vTrain(){
   if(!names.includes(S.prog)&&names.length)S.prog=names.includes('槓鈴臥推')?'槓鈴臥推':names[0];
   return `${planBlock(S.sel)}<p class="mute" style="margin:-4px 2px 16px">輪替次序：胸 → 腿 A → 背 → 腿 B，完成後自動安排下一課。肩・手臂及全身不在輪替內。</p>
 <section class="card"><h3>力量進度</h3>${names.length?`<select id="progsel">${names.map(n=>`<option ${n===S.prog?'selected':''}>${esc(n)}</option>`).join('')}</select><div class="fig"><svg data-chart="prog"></svg></div><div class="lg"><span><i style="background:var(--blue)"></i>每課最佳（估算 1RM）</span>${st().pb[S.prog]?'<span><i style="background:var(--yel)"></i>PB</span>':''}</div><p class="mute">估算 1RM＝重量 ×（1＋次數 ÷ 30）；自身體重動作顯示最多次數。</p>`:'<p class="empty">完成第一課後顯示。</p>'}</section>
-<section class="card"><h3>訓練記錄</h3>${ws.length?ws.slice(0,40).map(w=>`<details class="hist"><summary><span><b>${esc(TPL[w.tpl]?tname(w.tpl):w.name)}</b><small>${fmtDate(w.date)}</small></span><span class="mute">${(w.ex||[]).length} 動作 · ${(w.ex||[]).reduce((a,e)=>a+e.sets.length,0)} 組</span></summary><ul>${(w.ex||[]).map(e=>`<li><b>${esc(e.n)}</b>：${e.sets.map(x=>(x.kg?r1(x.kg)+'×':'')+r0(x.reps)).join('、')}</li>`).join('')}</ul>${w.note?`<p class="mute">${esc(w.note)}</p>`:''}<button class="btn ghost sm" data-a="wdel" data-k="${esc(w.key)}">刪除這一課</button></details>`).join(''):'<p class="empty">未有記錄。</p>'}</section>`;
+<section class="card"><h3>訓練記錄</h3>${ws.length?ws.slice(0,40).map(w=>`<details class="hist"><summary><span><b>${esc(TPL[w.tpl]?tname(w.tpl):w.name)}</b><small>${fmtDate(w.date)}</small></span><span class="mute">${(w.ex||[]).length} 動作 · ${(w.ex||[]).reduce((a,e)=>a+e.sets.length,0)} 組</span></summary><ul>${(w.ex||[]).map(e=>`<li><b>${esc(e.n)}</b>：${e.sets.map(x=>(x.kg?(x.kg<0?'輔助'+r1(-x.kg):r1(x.kg))+'×':'')+r0(x.reps)).join('、')}</li>`).join('')}</ul>${w.note?`<p class="mute">${esc(w.note)}</p>`:''}<button class="btn ghost sm" data-a="wdel" data-k="${esc(w.key)}">刪除這一課</button></details>`).join(''):'<p class="empty">未有記錄。</p>'}</section>`;
 }
 
 /* ---------- 身體 ---------- */
@@ -722,9 +741,13 @@ addEventListener('hashchange',route);
 
 /* ---------- 休息計時 ---------- */
 let ti=null;const tEl=$('#timer');
-function stopTimer(){clearInterval(ti);ti=null;tEl.className=''}
-function startTimer(sec){stopTimer();const end=Date.now()+sec*1000;tEl.className='show';
-  const tick=()=>{const l=Math.round((end-Date.now())/1000);if(l<=0){tEl.textContent='休息完畢 ✓';tEl.className='show done';clearInterval(ti);try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}return}tEl.textContent=`休息 ${Math.floor(l/60)}:${pad(l%60)} · 按此結束`};tick();ti=setInterval(tick,500)}
+let AC=null,beeps=[];
+function cancelBeeps(){beeps.forEach(o=>{try{o.stop()}catch(e){}});beeps=[]}
+function scheduleBeeps(sec){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();cancelBeeps();
+  const t0=AC.currentTime+sec;[0,0.35,0.7].forEach(dt=>{const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=880;g.gain.setValueAtTime(0.0001,t0+dt);g.gain.exponentialRampToValueAtTime(0.4,t0+dt+0.02);g.gain.exponentialRampToValueAtTime(0.0001,t0+dt+0.25);o.connect(g).connect(AC.destination);o.start(t0+dt);o.stop(t0+dt+0.3);beeps.push(o)})}catch(e){}}
+function stopTimer(){clearInterval(ti);ti=null;tEl.className='';cancelBeeps()}
+function startTimer(sec){stopTimer();scheduleBeeps(sec);const end=Date.now()+sec*1000;tEl.className='show';
+  const tick=()=>{const l=Math.round((end-Date.now())/1000);if(l<=0){tEl.textContent='休息完畢 ✓';tEl.className='show done';clearInterval(ti);beeps=[];try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e){}return}tEl.textContent=`休息 ${Math.floor(l/60)}:${pad(l%60)} · 按此結束`};tick();ti=setInterval(tick,500)}
 tEl.addEventListener('click',stopTimer);
 
 /* ---------- 動作 ---------- */
@@ -739,7 +762,7 @@ copyy:b=>{const m=b.dataset.m,y=day(addDays(S.sel,-1)),it=(y.food||[]).filter(x=
 combo:b=>{const m=b.dataset.m;SH={mode:'combo',meal:m};showSheet(`<div class="sh-h"><b>存為常用組合</b><button class="btn sm ghost" data-a="close">關閉</button></div><div class="sh-b"><form id="comboform" style="display:grid;gap:10px"><label>組合名稱<input name="n" required placeholder="例如：我的平日早餐"></label><p class="mute">儲存「${MEALN[m]}」的所有食物，可於「我的」一鍵加入。</p><button class="btn primary wide">儲存</button></form></div>`)},
 close:closeSheet,
 cat:b=>{SH.cat=b.dataset.c;SH.q='';const i=$('#fsearch');if(i)i.value='';$('#fpick').hidden=true;renderList()},
-pick:b=>{SH.pick=b.dataset.id;SH.qty=1;const f=curFood();if(!f)return;const p=$('#fpick');p.hidden=false;p.innerHTML=pickHTML(f,`<button class="btn primary wide" data-a="addpick">加入${MEALN[SH.meal]}</button>${f.cat==='mine'?'<div class="acts"><button class="btn ghost sm" data-a="mdel">刪除這個自訂項目</button></div>':''}`);renderPV(f)},
+pick:b=>{SH.pick=b.dataset.id;const f=curFood();SH.qty=f&&f.lastQ?f.lastQ:1;if(!f)return;const p=$('#fpick');p.hidden=false;p.innerHTML=pickHTML(f,`<button class="btn primary wide" data-a="addpick">加入${MEALN[SH.meal]}</button>${f.cat==='mine'?'<div class="acts"><button class="btn ghost sm" data-a="mdel">刪除這個自訂項目</button></div>':''}`);renderPV(f)},
 qm:()=>{SH.qty=Math.max(0.5,r1(SH.qty-0.5));$('#qin').value=SH.qty;renderPV(curFood())},
 qp:()=>{SH.qty=r1(SH.qty+0.5);$('#qin').value=SH.qty;renderPV(curFood())},
 qset:b=>{SH.qty=+b.dataset.v;$('#qin').value=SH.qty;renderPV(curFood())},
@@ -748,6 +771,7 @@ addpick:()=>{const f=curFood();if(!f||!(SH.qty>0))return;const m=SH.meal;
   toast('已加入：'+f.n);closeSheet()},
 mdel:b=>confirm2(b,()=>{const f=curFood(),s=st();if(f.combo)saveSt({combos:s.combos.filter(c=>c.id!==f.id)});else saveSt({custom:s.custom.filter(c=>c.id!==f.id)});$('#fpick').hidden=true;renderList()}),
 custom:()=>openCustom(),
+cmode:b=>{const f=$('#cform');SH.cname=f?f.n.value:'';SH.cm=b.dataset.v;openCustom()},
 photo:b=>openPhoto(b.dataset.m),
 import:()=>openImport(),
 impgo:()=>doImport(),
@@ -759,6 +783,7 @@ phadd:()=>{const on=SH.res.items.filter(x=>x.on&&x.q>0);if(!on.length)return;add
 upd:()=>{if(!(SH.qty>0))return;const dd=day(S.sel),it=dd.food.find(x=>x.id===SH.item.id);if(it)it.q=r1(SH.qty*100)/100;saveDay(S.sel,dd);closeSheet()},
 fdel:()=>{const dd=day(S.sel);dd.food=dd.food.filter(x=>x.id!==SH.item.id);saveDay(S.sel,dd);closeSheet();toast('已刪除')},
 start:b=>startWorkout(b.dataset.t),
+assist:b=>{const e=S.draft.ex[+b.dataset.i];e.assist=!e.assist;saveDraft();render(true)},
 plan:b=>{const dd=day(S.sel);dd.plan=b.dataset.k;saveDay(S.sel,dd)},
 ok:b=>{const i=+b.dataset.i,j=+b.dataset.j,e=S.draft.ex[i],x=e.sets[j],row=b.closest('.set'),[ik,ir]=row.querySelectorAll('input');
   if(!x.ok){if(ik.value==='')ik.value=ik.placeholder;if(ir.value==='')ir.value=ir.placeholder;if(ir.value===''){toast('請輸入次數');return}x.kg=ik.value;x.reps=ir.value;x.ok=true;row.classList.add('ok');startTimer(e.rest)}
@@ -769,7 +794,7 @@ exdel:b=>{S.draft.ex.splice(+b.dataset.i,1);saveDraft();render(true)},
 exadd:()=>{const n=$('#exname').value.trim();if(!n)return;S.draft.ex.push({n,s:3,r:[8,12],rest:90,inc:2.5,sets:[0,1,2].map(()=>({kg:'',reps:'',ok:false}))});saveDraft();render(true)},
 discard:b=>confirm2(b,()=>{S.draft=null;saveDraft();stopTimer();render(true);toast('已放棄')}),
 finish:()=>{const D=S.draft;
-  const ex=D.ex.map(e=>({n:e.n,r:e.r,...(e.bw?{bw:1}:{}),...(e.sec?{sec:1}:{}),sets:e.sets.filter(x=>x.reps!==''&&!isNaN(parseFloat(x.reps))).map(x=>({kg:parseFloat(x.kg)||0,reps:parseFloat(x.reps)}))})).filter(e=>e.sets.length);
+  const ex=D.ex.map(e=>({n:e.n,r:e.r,...(e.bw?{bw:1}:{}),...(e.sec?{sec:1}:{}),sets:e.sets.filter(x=>x.reps!==''&&!isNaN(parseFloat(x.reps))).map(x=>{const k=parseFloat(x.kg)||0;return{kg:e.assist?-Math.abs(k):k,reps:parseFloat(x.reps)}})})).filter(e=>e.sets.length);
   if(!ex.length){toast('未有已填次數的組');return}
   const s=st(),pb=Object.assign({},s.pb),patch={};let m='';
   ex.forEach(e=>{const mx=Math.max(...e.sets.map(x=>x.kg));if(pb[e.n]!==undefined&&mx>pb[e.n]){pb[e.n]=mx;m=`新 PB：${e.n} ${mx} kg！`}});
@@ -789,6 +814,7 @@ restore:b=>{let o;try{o=JSON.parse($('#restore').value)}catch(e){toast('格式�
 };
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled)return;const f=ACT[b.dataset.a];if(f){e.preventDefault();f(b)}});
 document.addEventListener('input',e=>{const el=e.target;
+  if(el.closest&&el.closest('#cform')){cPrev();return}
   if(el.id==='phnote'){SH.note=el.value;return}
   if(el.id==='fsearch'){SH.q=el.value.trim();$('#fpick').hidden=true;renderList()}
   else if(el.id==='qin'){const v=parseFloat(el.value);if(v>0){SH.qty=v;renderPV(curFood())}}
@@ -805,8 +831,8 @@ document.addEventListener('change',e=>{const el=e.target;
   else if(el.id==='progsel'){S.prog=el.value;el.blur();render(true)}});
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;
   if(f.id==='cardio'){const m=parseFloat(f.m.value);if(!(m>0)){toast('請輸入分鐘');return}const dd=day(S.sel);dd.cardio=(dd.cardio||[]).concat({t:f.t.value,min:m,note:f.nt.value.trim()});f.m.blur();f.nt.blur();saveDay(S.sel,dd);toast('已記錄有氧')}
-  else if(f.id==='cform'){const g=k=>parseFloat(f[k].value)||0;const it={id:'c'+uid(),n:f.n.value.trim(),u:f.u.value.trim(),k:g('k'),p:g('p'),c:g('c'),f:g('f')};if(!it.n||!it.u)return;
-    if(f.keep.checked){const s=st();saveSt({custom:(s.custom||[]).concat(it)})}addItems([toItem(it,1,SH.meal)]);toast('已加入：'+it.n);closeSheet()}
+  else if(f.id==='cform'){const g=k=>parseFloat(f[k].value)||0,per=SH.cm==='100';const it={id:'c'+uid(),n:f.n.value.trim(),u:per?'100'+f.unit.value:f.u.value.trim(),k:g('k'),p:g('p'),c:g('c'),f:g('f')};if(!it.n||!it.u)return;const q=per?g('amt')/100:1;if(!(q>0)){toast('請填實際份量');return}
+    if(f.keep.checked){const s=st();saveSt({custom:(s.custom||[]).concat(it)})}addItems([toItem(it,q,SH.meal)]);toast('已加入：'+it.n);closeSheet()}
   else if(f.id==='comboform'){const n=f.n.value.trim();if(!n)return;const it=(day(S.sel).food||[]).filter(x=>x.m===SH.meal).map(({id,m,...r})=>r);const s=st();saveSt({combos:(s.combos||[]).concat({id:'m'+uid(),n,items:it})});toast('已儲存組合：'+n);closeSheet()}});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet.classList.contains('show'))closeSheet()});
 
