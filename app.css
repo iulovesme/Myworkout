@@ -180,3 +180,12 @@ p{margin:0}
 #toast .tu{color:var(--acc);font-weight:700;min-height:32px;padding:0 2px}
 .meal span svg{vertical-align:-2px;opacity:.7}
 #toast .tu{white-space:nowrap;flex:none}
+.pgthumb{width:48px;height:48px;object-fit:cover;border-radius:12px;flex:none}
+.cmp figure{margin:0;display:flex;flex-direction:column;gap:6px;align-items:center}
+.cmp:not(.g2) figure{max-width:62%;margin:0 auto}
+.cmp img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:16px;display:block;background:rgba(var(--ink),.06)}
+.pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pgrid .phx{display:flex;flex-direction:column;gap:4px;align-items:center}
+.pgrid .phx>button:first-child{display:block;width:100%}
+.pgrid img{width:100%;aspect-ratio:3/4;object-fit:cover;border-radius:12px;display:block;background:rgba(var(--ink),.06)}
+.pgrid .phx.on img{outline:3px solid var(--acc);outline-offset:-3px}

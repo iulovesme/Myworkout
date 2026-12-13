@@ -1,5 +1,5 @@
-const CACHE='myworkout-v24';
-const SHELL=['./','index.html','app.css?v=2.2.0','config.js?v=2.2.0','data.js?v=2.2.0','illo.js?v=2.2.0','app.js?v=2.2.0','firebase.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
+const CACHE='myworkout-v25';
+const SHELL=['./','index.html','app.css?v=2.3.0','config.js?v=2.3.0','data.js?v=2.3.0','illo.js?v=2.3.0','app.js?v=2.3.0','firebase.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>Promise.all(SHELL.map(u=>c.add(u).catch(()=>{})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{
