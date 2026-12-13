@@ -1,4 +1,4 @@
-/* Myworkout 2.1 */
+/* Myworkout 2.2 */
 (()=>{"use strict";
 /* ===== 基本工具 ===== */
 const $=s=>document.querySelector(s);
@@ -84,7 +84,9 @@ function saveUI(p){Object.assign(UI,p);lsSet('mw-ui',UI);applyUI();render()}
 applyUI();
 
 /* ===== 提示 ===== */
-let tt;function toast(m){const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('show'),2400)}
+let tt;function toast(m,undo){const e=$('#toast');e.textContent=m;e.classList.toggle('act',!!undo);
+  if(undo){const b=document.createElement('button');b.className='tu';b.textContent='還原';b.onclick=ev=>{ev.stopPropagation();clearTimeout(tt);e.classList.remove('show','act');undo()};e.append(b)}
+  e.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('show','act'),undo?5000:2400)}
 function confirm2(b,fn){if(b.dataset.armed){fn()}else{b.dataset.armed='1';const t=b.innerHTML;b.textContent='再按一次確認';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.innerHTML=t}},3000)}}
 async function copyText(t){try{await navigator.clipboard.writeText(t);toast('已複製');return true}catch(e){return false}}
 /* ===== 狀態 ===== */
@@ -268,7 +270,8 @@ async function deepseek(content,{json=true,signal,maxTokens=1600}={}){
   return out}
 async function dsBalance(){const key=aiKey();if(!key){const e=new Error('未設定 DeepSeek 金鑰');e.code='nokey';throw e}
   const j=await dsFetch('/user/balance',{headers:{'Authorization':'Bearer '+key}});
-  const b=(j.balance_infos||[])[0];return{ok:j.is_available!==false,txt:b?(b.currency==='USD'?'US$':b.currency==='CNY'?'¥':b.currency+' ')+b.total_balance:''}}
+  const infos=j.balance_infos||[],sym=c=>c==='USD'?'US$':c==='CNY'?'¥':c+' ',nz=infos.filter(x=>parseFloat(x.total_balance)>0);
+  return{ok:j.is_available!==false,txt:(nz.length?nz:infos.slice(0,1)).map(x=>sym(x.currency)+x.total_balance).join(' / ')}}
 const aiErr=e=>{if(e.name==='AbortError')return'已停止';
   if(e.code==='nokey')return'未設定 DeepSeek 金鑰，請到設定填寫。';
   if(e.code==='net')return'連接不到 DeepSeek，請檢查網絡後再試。';
@@ -453,7 +456,7 @@ function vToday(){
     return `<svg width="100%" height="24" viewBox="0 0 140 24" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts.map((p,i)=>`${(i/(pts.length-1)*136+2).toFixed(1)},${(3+(hi-p.v)/sp*18).toFixed(1)}`).join(' ')}" fill="none" stroke="rgba(var(--ink),.45)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`})();
   const cups=Math.max(4,Math.min(12,Math.round(s.water/250))),wml=dd.water||0,filled=Math.round(wml/250);
   const mealsHTML=MEALS.map(([m,l,icn])=>{const it=(dd.food||[]).filter(x=>x.m===m),k=totals({food:it}).k;
-    return `<button class="meal ${it.length?'':'empty'}" data-a="meal" data-m="${m}" aria-label="${l}"><span class="c">${ic(icn,22,1.6)}</span><span>${it.length?fmtN(k):'—'}</span></button>`}).join('');
+    return `<button class="meal ${it.length?'':'empty'}" data-a="meal" data-m="${m}" aria-label="${l}"><span class="c">${ic(icn,22,1.6)}</span><span>${it.length?fmtN(k):ic('plus',14,2)}</span></button>`}).join('');
   const bk=burn(dd,d),steps=dd.steps,suppN=Object.values(dd.supp||{}).filter(Boolean).length;
   return `${topBar()}
 ${S.migrate?`<div class="banner">${ic('upload',20)}<div style="flex:1"><b>此裝置有 ${S.migrate.n} 項舊記錄</b><p class="sm mute">搬到雲端後，換手機或在電腦也能看到。</p><button class="btn pri sm" style="margin-top:8px" data-a="migrate">搬到雲端</button></div></div>`:''}
@@ -498,12 +501,14 @@ const shHead=(t,extra='')=>`<div class="sh-h"><b>${t}</b><span class="row">${ext
 
 /* --- 一餐 --- */
 function openMeal(m){SH={mode:'meal',meal:m};renderMeal()}
-function renderMeal(){const m=SH.meal,dd=day(S.sel),it=(dd.food||[]).filter(x=>x.m===m),t=totals({food:it});const [,l,icn]=MEALS.find(x=>x[0]===m);
+const myPhotos=(d,m)=>S.mode==='cloud'&&S.uid?(S.matePhotos[S.uid]||[]).filter(p=>p.date===d&&p.m===m):[];
+function renderMeal(){const m=SH.meal,dd=day(S.sel),it=(dd.food||[]).filter(x=>x.m===m),t=totals({food:it}),ph=myPhotos(S.sel,m);const [,l,icn]=MEALS.find(x=>x[0]===m);
   showSheet(shHead(`<span class="row">${ic(icn,22)}${l}</span>`)+`<div class="sh-b">
 <div class="between"><span class="num" style="font-size:28px">${fmtN(t.k)}<small class="mute" style="font-size:13px"> kcal</small></span><span class="row sm mute"><span style="color:var(--protein)">${ic('protein',16)}</span>${r0(t.p)}g <span style="color:var(--carb)">${ic('carb',16)}</span>${r0(t.c)}g <span style="color:var(--fat)">${ic('fat',16)}</span>${r0(t.f)}g</span></div>
-<div class="list">${it.length?it.map(x=>`<button class="li" data-a="editf" data-id="${esc(x.id)}"><span class="t"><b>${esc(x.n)}</b><small>${fq(x.q)} × ${esc(x.u)}</small></span><span class="k">${r0(x.k*x.q)}</span></button>`).join(''):'<p class="empty">未有記錄</p>'}</div>
+<div class="list">${it.length?it.map(x=>`<div class="li"><button class="t" data-a="editf" data-id="${esc(x.id)}" aria-label="修改 ${esc(x.n)}"><b>${esc(x.n)}</b><small>${fq(x.q)} × ${esc(x.u)}</small></button><span class="k">${r0(x.k*x.q)}</span><button class="ib sm" data-a="fdelq" data-id="${esc(x.id)}" aria-label="刪除 ${esc(x.n)}">${ic('trash',16)}</button></div>`).join(''):'<p class="empty">未有記錄。按「加食物」手動輸入，或拍照。</p>'}</div>
+${ph.length?`<div class="stack" style="gap:8px"><span class="tiny mute">已分享給小隊的相片</span><div class="photo-prev">${ph.map(p=>`<span class="phx"><img src="${esc(String(p.img).startsWith('data:image/')?p.img:'')}" alt="相片"><button class="ib sm" data-a="phdel" data-id="${esc(p.id)}" aria-label="刪除相片">${ic('trash',16)}</button></span>`).join('')}</div></div>`:''}
 <div class="g2"><button class="btn pri" data-a="addfood">${ic('plus',18,2)}加食物</button><button class="btn" data-a="photo" data-m="${m}">${ic('camera',18)}拍照</button></div>
-<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn sm" data-a="copyy">${ic('copy',16)}複製昨天</button>${it.length?`<button class="btn sm" data-a="combo">存為組合</button>`:''}<button class="btn sm" data-a="import">匯入碼</button></div>
+<div class="row" style="flex-wrap:wrap;gap:8px"><button class="btn sm" data-a="copyy">${ic('copy',16)}複製昨天</button>${it.length?`<button class="btn sm" data-a="combo">存為組合</button>`:''}<button class="btn sm" data-a="import">匯入碼</button>${it.length||ph.length?`<button class="btn sm danger" data-a="mclear">${ic('trash',16)}清空這餐</button>`:''}</div>
 </div>`)}
 
 /* --- 加食物 --- */
@@ -551,6 +556,7 @@ ${S.mode==='cloud'&&S.team&&SH.blobs.length?`<label class="row sm"><input type="
   b.innerHTML=`<label class="drop">${SH.urls.length?`<span class="photo-prev">${SH.urls.map(u=>`<img src="${esc(u)}" alt="">`).join('')}</span>`:`${ic('camera',32,1.5)}<span class="sm mute">拍照或選擇相片</span>`}<input type="file" id="phfile" accept="image/*" multiple aria-label="選擇相片"></label>
 <div class="seg">${seg}</div>
 <div class="fld">${ic('pencil',18)}<input id="phnote" placeholder="補充，例如：飯吃了一半" value="${esc(SH.note)}"></div>
+${SH.res||SH.busy?'':`<button class="btn sm" data-a="phmanual" style="align-self:center">${ic('search',16)}改為手動輸入</button>`}
 ${hasKey?`<button class="btn wide" data-a="phgo" ${(SH.blobs.length||SH.note)&&!SH.busy?'':'disabled'}>${ic('sparkle',18)}AI 分析</button>`:`<div class="banner">${ic('sparkle',20)}<div style="flex:1"><b>未設定 DeepSeek 金鑰</b><p class="sm mute">到設定填寫後，即可用 AI 估算熱量。也可以把相片傳給 Claude，再用匯入碼加入。</p><button class="btn sm" style="margin-top:8px" data-a="settings">打開設定</button></div></div>`}
 ${out}`;
 }
@@ -569,8 +575,8 @@ function openImport(){SH={mode:'import'};showSheet(shHead('匯入 Claude 分析�
 function openBody(){const dd=day(S.sel);SH={mode:'body'};showSheet(shHead(`<span class="row">${ic('scale',22)}${fmtDate(S.sel)}</span>`)+`<div class="sh-b"><form id="bodyf" class="stack">
 <label class="lb">晨重<span class="fld r"><input name="weight" inputmode="decimal" value="${dd.weight??''}" placeholder="例如 79.6"><span>kg</span></span></label>
 <label class="lb">腰圍（每週一次，肚臍水平）<span class="fld r"><input name="waist" inputmode="decimal" value="${dd.waist??''}"><span>cm</span></span></label>
-<p class="tiny mute">起床如廁後、早餐前量度。</p><button class="btn pri wide">${ic('check',18,2.2)}儲存</button></form></div>`)}
-function openSteps(){const dd=day(S.sel);SH={mode:'steps'};showSheet(shHead(`<span class="row">${ic('steps',22)}步數</span>`)+`<div class="sh-b"><form id="stepf" class="stack"><span class="fld r"><input name="steps" inputmode="numeric" value="${dd.steps??''}" placeholder="${st().steps}" aria-label="步數"><span>步</span></span><button class="btn pri wide">${ic('check',18,2.2)}儲存</button></form></div>`)}
+<p class="tiny mute">起床如廁後、早餐前量度。</p><button class="btn pri wide">${ic('check',18,2.2)}儲存</button>${dd.weight!=null||dd.waist!=null?`<button type="button" class="btn danger wide" data-a="bdel">${ic('trash',18)}刪除這天的記錄</button>`:''}</form></div>`)}
+function openSteps(){const dd=day(S.sel);SH={mode:'steps'};showSheet(shHead(`<span class="row">${ic('steps',22)}步數</span>`)+`<div class="sh-b"><form id="stepf" class="stack"><span class="fld r"><input name="steps" inputmode="numeric" value="${dd.steps??''}" placeholder="${st().steps}" aria-label="步數"><span>步</span></span><button class="btn pri wide">${ic('check',18,2.2)}儲存</button>${dd.steps!=null?`<button type="button" class="btn danger wide" data-a="sdel">${ic('trash',18)}刪除這天的步數</button>`:''}</form></div>`)}
 function openCardio(){const dd=day(S.sel);SH={mode:'cardio'};
   showSheet(shHead(`<span class="row">${ic('run',22)}運動消耗</span>`)+`<div class="sh-b">
 <div class="list">${(dd.cardio||[]).length?dd.cardio.map((c,i)=>`<div class="li"><span class="t"><b>${esc(c.t)}</b><small>${r0(c.min)} 分鐘${c.note?' · '+esc(c.note):''}</small></span><button class="ib sm" data-a="cdel" data-i="${i}" aria-label="刪除">${ic('trash',16)}</button></div>`).join(''):'<p class="empty">未有有氧記錄</p>'}</div>
@@ -650,7 +656,7 @@ function vFriends(){
   const posts=feedPosts();
   return head+`<div class="stack"><div class="ppl">${[S.uid,...mem.filter(m=>m!==S.uid)].map(ring).join('')}</div>
 ${posts.length?posts.map(p=>{const who=p.m===S.uid?S.prof:S.mates[p.m]||{};const L=S.likes[p.id]||{},n=Object.values(L).filter(Boolean).length,mine=!!L[S.uid];const [,ml,icn]=MEALS.find(x=>x[0]===p.meal);
-  return `<div class="card stack post"><div class="row">${avatar(who,36)}<span style="flex:1;display:flex;flex-direction:column"><b class="sm">${esc(p.m===S.uid?'我':who.name||'…')}</b><span class="tiny mute">${p.date===today?relTime(p.ts):fmtDate(p.date)}</span></span><span role="img" aria-label="${ml}">${ic(icn,20)}</span></div>
+  return `<div class="card stack post"><div class="row">${avatar(who,36)}<span style="flex:1;display:flex;flex-direction:column"><b class="sm">${esc(p.m===S.uid?'我':who.name||'…')}</b><span class="tiny mute">${p.date===today?relTime(p.ts):fmtDate(p.date)}</span></span><span role="img" aria-label="${ml}">${ic(icn,20)}</span>${p.m===S.uid?`<button class="ib sm" data-a="postedit" data-d="${p.date}" data-m="${p.meal}" aria-label="編輯或刪除這餐">${ic('pencil',16)}</button>`:''}</div>
 ${p.ph.length?p.ph.slice(0,1).map(x=>`<img src="${esc(String(x.img).startsWith('data:image/')?x.img:'')}" alt="${ml}相片" loading="lazy">`).join(''):''}
 ${p.items.length?`<p class="foodline">${p.items.map(x=>esc(x.n)).join('、')}</p>`:''}
 <div class="between"><span class="row"><span class="num" style="font-size:18px">${fmtN(p.t.k)}</span><span class="tiny mute">kcal</span><span class="row tiny" style="gap:4px;color:var(--protein)">${ic('protein',15)}${r0(p.t.p)}g</span></span>
@@ -817,7 +823,9 @@ ${cloud&&old?`<button class="btn sm pri" data-a="migrate">${ic('upload',16)}把�
 
 <details class="card"><summary class="between" style="cursor:pointer;list-style:none;min-height:36px"><b class="sm">份量估算參考</b>${ic('down',18)}</summary><table class="tbl" style="margin-top:8px"><tbody>
 <tr><td>1 掌心</td><td>熟肉／魚約 100 g</td></tr><tr><td>1 碗飯（平碗）</td><td>約 200 g、260 kcal</td></tr><tr><td>1 拳頭</td><td>約 150 g 熟菜或 250 ml</td></tr><tr><td>1 拇指</td><td>約 1 湯匙醬汁</td></tr><tr><td>1 茶匙油</td><td>約 40 kcal</td></tr><tr><td>燕麥 1 湯匙</td><td>約 10 g</td></tr></tbody></table><p class="tiny mute">外賣及茶餐廳通常多 1–3 茶匙油，可另加「食油」。</p></details>
-<p class="tiny mute" style="text-align:center">Myworkout 2.1</p></div>`,true)}
+<p class="tiny mute" style="text-align:center">Myworkout 2.2</p></div>`,true)}
+function restorePhotos(list){if(!list.length)return;list.forEach(({id,...r})=>save('p'+id,r));const cur=S.matePhotos[S.uid]||[],ids=new Set(cur.map(x=>x.id));S.matePhotos[S.uid]=cur.concat(list.filter(x=>!ids.has(x.id)));if(SH.mode==='meal')renderMeal()}
+function undoFood(d,m,items){const d2=day(d),have=new Set((d2.food||[]).map(x=>x.id));d2.food=(d2.food||[]).concat(items.filter(x=>!have.has(x.id)));saveDay(d,d2);if(SH.mode==='meal'&&SH.meal===m&&S.sel===d)renderMeal()}
 /* ===== 畫面 ===== */
 const VIEWS={today:vToday,stats:vStats,friends:vFriends,train:vTrain};
 let pend=false;
@@ -851,7 +859,9 @@ water:b=>{const dd=day(S.sel);dd.water=Math.max(0,(dd.water||0)+(+b.dataset.n));
 body:()=>openBody(),steps:()=>openSteps(),cardio:()=>openCardio(),supp:()=>openSupp(),
 suppt:b=>{const dd=day(S.sel);dd.supp=dd.supp||{};dd.supp[b.dataset.k]=!dd.supp[b.dataset.k];saveDay(S.sel,dd).then(()=>{});setTimeout(openSupp,0)},
 ctype:b=>{const f=$('#cardiof');f.t.value=b.dataset.v;f.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===b))},
-cdel:b=>{const dd=day(S.sel);dd.cardio.splice(+b.dataset.i,1);saveDay(S.sel,dd);setTimeout(openCardio,0)},
+cdel:b=>{const d=S.sel,dd=day(d),i=+b.dataset.i,[x]=dd.cardio.splice(i,1);saveDay(d,dd);setTimeout(openCardio,0);toast('已刪除',()=>{const d2=day(d);d2.cardio=(d2.cardio||[]).concat(x);saveDay(d,d2);if(SH.mode==='cardio')setTimeout(openCardio,0)})},
+bdel:()=>{const d=S.sel,dd=day(d),o={weight:dd.weight,waist:dd.waist};delete dd.weight;delete dd.waist;saveDay(d,dd);closeSheet();toast('已刪除',()=>{const d2=day(d);['weight','waist'].forEach(k=>{if(o[k]!=null)d2[k]=o[k]});saveDay(d,d2)})},
+sdel:()=>{const d=S.sel,dd=day(d),o=dd.steps;delete dd.steps;saveDay(d,dd);closeSheet();toast('已刪除',()=>{const d2=day(d);d2.steps=o;saveDay(d,d2)})},
 meal:b=>openMeal(b.dataset.m),
 addfood:()=>openAdd(),
 editf:b=>openEdit(b.dataset.id),
@@ -869,7 +879,13 @@ mdel:b=>confirm2(b,()=>{const f=curFood(),s=st();if(f.combo)saveSt({combos:s.com
 custom:()=>openCustom(),
 per:b=>{SH.per=b.dataset.v;b.parentNode.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));$('#ulab').hidden=SH.per==='100';$('#glab').hidden=SH.per!=='100'},
 upd:()=>{if(!(SH.qty>0))return;const dd=day(S.sel),it=dd.food.find(x=>x.id===SH.item.id);if(it)it.q=r1(SH.qty*100)/100;saveDay(S.sel,dd);openMeal(SH.meal)},
-fdel:()=>{const dd=day(S.sel);dd.food=dd.food.filter(x=>x.id!==SH.item.id);saveDay(S.sel,dd);toast('已刪除');openMeal(SH.meal)},
+fdel:()=>{const d=S.sel,m=SH.meal,x=SH.item,dd=day(d);dd.food=dd.food.filter(y=>y.id!==x.id);saveDay(d,dd);openMeal(m);toast('已刪除「'+x.n+'」',()=>undoFood(d,m,[x]))},
+fdelq:b=>{const d=S.sel,m=SH.meal,dd=day(d),x=(dd.food||[]).find(y=>y.id===b.dataset.id);if(!x)return;dd.food=dd.food.filter(y=>y!==x);saveDay(d,dd);renderMeal();toast('已刪除「'+x.n+'」',()=>undoFood(d,m,[x]))},
+mclear:b=>confirm2(b,()=>{const d=S.sel,m=SH.meal,dd=day(d),gone=(dd.food||[]).filter(x=>x.m===m),ph=myPhotos(d,m);dd.food=(dd.food||[]).filter(x=>x.m!==m);saveDay(d,dd);ph.forEach(p=>save('p'+p.id,null));if(ph.length&&S.matePhotos[S.uid])S.matePhotos[S.uid]=S.matePhotos[S.uid].filter(p=>!ph.includes(p));renderMeal();
+  toast('已清空'+MEALN[m],()=>{restorePhotos(ph);undoFood(d,m,gone)})}),
+phdel:b=>{const p=(S.matePhotos[S.uid]||[]).find(x=>x.id===b.dataset.id);if(!p)return;save('p'+p.id,null);S.matePhotos[S.uid]=S.matePhotos[S.uid].filter(x=>x!==p);renderMeal();toast('已刪除相片',()=>restorePhotos([p]))},
+phmanual:()=>{const m=SH.meal;closeSheet();openMeal(m);openAdd()},
+postedit:b=>{S.sel=b.dataset.d;openMeal(b.dataset.m)},
 photo:b=>openPhoto(b.dataset.m||(SH.mode==='meal'?SH.meal:null)),
 phmeal:b=>{SH.meal=b.dataset.m;renderPhoto()},
 phgo:()=>{if(!SH.busy)runPhoto()},
