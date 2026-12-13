@@ -1,4 +1,4 @@
-/* Myworkout 2.0 */
+/* Myworkout 2.1 */
 (()=>{"use strict";
 /* ===== 基本工具 ===== */
 const $=s=>document.querySelector(s);
@@ -232,7 +232,7 @@ async function toggleLike(id,d){if(!S.team)return;const on=!!(S.likes[id]||{})[S
   const ref=FB.doc(S.db,'teams/'+S.team+'/likes/'+id);
   try{await FB.setDoc(ref,{d,u:{[S.uid]:on?FB.deleteField():true}},{merge:true})}catch(e){console.warn(e);toast('未能讚好')}}
 async function shareKey(on){if(!S.team)return;const ref=FB.doc(S.db,'teams/'+S.team+'/secret/ai');
-  try{if(on){const k=st().aiKey;if(!k){toast('先填寫你的 Gemini 金鑰');return}await FB.setDoc(ref,{key:k,by:S.uid,ts:Date.now()})}else await FB.deleteDoc(ref);toast(on?'已分享給小隊':'已停止分享')}catch(e){console.warn(e);toast('未能更新')}}
+  try{if(on){const k=st().aiKey;if(!k){toast('先填寫你的 DeepSeek 金鑰');return}if(isOldKey(k)){toast('你儲存的是 Gemini 金鑰，請先換成 DeepSeek 金鑰');return}await FB.setDoc(ref,{key:k,by:S.uid,ts:Date.now()})}else await FB.deleteDoc(ref);toast(on?'已分享給小隊':'已停止分享')}catch(e){console.warn(e);toast('未能更新')}}
 function feedPosts(){
   const posts=[];
   Object.entries(S.mateMeals).forEach(([m,docs])=>docs.forEach(d=>{
@@ -242,42 +242,46 @@ function feedPosts(){
       posts.push({m,date:d.date,meal:mk,items:it,t,ph,ts,id:m+'_'+d.date+'_'+mk})})}));
   return posts.sort((a,b)=>b.ts-a.ts);
 }
-/* ===== Gemini ===== */
-const GAPI='https://generativelanguage.googleapis.com/v1beta';
-const aiKey=()=>(st().aiKey||S.teamKey||'').trim();
-async function aiModels(key){
-  const cached=lsGet('mw-models');if(cached&&cached.k===key.slice(-6)&&Date.now()-cached.t<864e5)return cached.list;
-  const r=await fetch(GAPI+'/models?pageSize=200&key='+encodeURIComponent(key));
-  if(!r.ok){const j=await r.json().catch(()=>({}));const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}
-  const j=await r.json();
-  const ver=n=>{const m=n.match(/gemini-(\d+(?:\.\d+)?)/);return m?parseFloat(m[1]):0};
-  let list=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace('models/',''))
-    .filter(n=>/^gemini-[\d.]+-flash(-lite)?$/.test(n)||/^gemini-flash(-lite)?-latest$/.test(n));
-  list.sort((a,b)=>{const la=/lite/.test(a),lb=/lite/.test(b);if(la!==lb)return la?1:-1;return ver(b)-ver(a)});
-  if(!list.length)list=['gemini-flash-latest','gemini-flash-lite-latest'];
-  lsSet('mw-models',{k:key.slice(-6),t:Date.now(),list});return list;
-}
-async function gemini(parts,{json=true,signal}={}){
-  const key=aiKey();if(!key){const e=new Error('未設定 Gemini 金鑰');e.code='nokey';throw e}
-  const list=await aiModels(key);const pref=lsGet('mw-model');
-  const order=pref&&list.includes(pref)?[pref,...list.filter(x=>x!==pref)]:list;
-  let last;
-  for(const model of order.slice(0,5)){
-    const r=await fetch(`${GAPI}/models/${model}:generateContent?key=${encodeURIComponent(key)}`,{method:'POST',signal,headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:Object.assign({temperature:0.2},json?{responseMimeType:'application/json'}:{})})});
-    const j=await r.json().catch(()=>({}));
-    if(r.ok){const txt=(j.candidates&&j.candidates[0]&&j.candidates[0].content&&j.candidates[0].content.parts||[]).map(p=>p.text||'').join('');
-      lsSet('mw-model',model);
-      if(!json)return txt;
-      try{return JSON.parse(txt.replace(/^```json\s*|```\s*$/g,''))}catch(e){last=new Error('結果格式錯誤');continue}}
-    last=new Error((j.error&&j.error.message)||('HTTP '+r.status));last.status=r.status;
-    if(r.status===400||r.status===401||r.status===403)throw last;
-    if(r.status===404||r.status===429||r.status>=500){if(pref===model)lsSet('mw-model',null);continue}
-    throw last;
-  }
-  throw last||new Error('未能連接 Gemini');
-}
-const aiErr=e=>e.code==='nokey'?'未設定 Gemini 金鑰，請到設定填寫。':e.status===429?'Gemini 免費額度已用完，請稍後再試。':(e.status===400||e.status===403)?'Gemini 金鑰無效或未啟用。':e.name==='AbortError'?'已停止':'AI 分析失敗：'+(e.message||'').slice(0,80);
+/* ===== DeepSeek ===== */
+const DS_API='https://api.deepseek.com',DS_MODEL='deepseek-flash';
+const isOldKey=k=>/^AIza/.test((k||'').trim());
+const aiKey=()=>{const a=(st().aiKey||'').trim(),t=(S.teamKey||'').trim();return a&&!isOldKey(a)?a:(t&&!isOldKey(t)?t:'')};
+function parseJSON(txt){txt=String(txt||'').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+  try{return JSON.parse(txt)}catch(e){}
+  const i=txt.indexOf('{'),j=txt.lastIndexOf('}');if(i>=0&&j>i){try{return JSON.parse(txt.slice(i,j+1))}catch(e){}}
+  return null}
+async function dsFetch(path,opt,signal){
+  let r;try{r=await fetch(DS_API+path,Object.assign({signal},opt))}catch(e){if(e.name==='AbortError')throw e;const x=new Error('network');x.code='net';throw x}
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error((j.error&&j.error.message)||('HTTP '+r.status));e.status=r.status;throw e}
+  return j}
+async function deepseek(content,{json=true,signal,maxTokens=1600}={}){
+  const key=aiKey();if(!key){const e=new Error('未設定 DeepSeek 金鑰');e.code='nokey';throw e}
+  const body={model:DS_MODEL,messages:(json?[{role:'system',content:'只輸出一個 json 物件，不要加任何其他文字。'}]:[]).concat([{role:'user',content}]),thinking:{type:'disabled'},temperature:0.2,max_tokens:maxTokens,stream:false};
+  if(json)body.response_format={type:'json_object'};
+  const send=b=>dsFetch('/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},body:JSON.stringify(b)},signal);
+  let j;try{j=await send(body)}catch(e){
+    if(e.status===400&&body.response_format){delete body.response_format;j=await send(body)}else throw e}
+  const txt=(j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content)||'';
+  if(!json)return txt;
+  const out=parseJSON(txt);if(!out){const e=new Error('結果格式錯誤');e.code='fmt';throw e}
+  return out}
+async function dsBalance(){const key=aiKey();if(!key){const e=new Error('未設定 DeepSeek 金鑰');e.code='nokey';throw e}
+  const j=await dsFetch('/user/balance',{headers:{'Authorization':'Bearer '+key}});
+  const b=(j.balance_infos||[])[0];return{ok:j.is_available!==false,txt:b?(b.currency==='USD'?'US$':b.currency==='CNY'?'¥':b.currency+' ')+b.total_balance:''}}
+const aiErr=e=>{if(e.name==='AbortError')return'已停止';
+  if(e.code==='nokey')return'未設定 DeepSeek 金鑰，請到設定填寫。';
+  if(e.code==='net')return'連接不到 DeepSeek，請檢查網絡後再試。';
+  if(e.code==='fmt')return'AI 回覆的格式有誤，請再試一次。';
+  const m=String(e.message||'');
+  switch(e.status){
+    case 401:return'DeepSeek 金鑰不正確，請到設定重新貼上。';
+    case 402:return'DeepSeek 餘額不足，請到 platform.deepseek.com 充值。';
+    case 429:return'請求太頻密，請稍後再試。';
+    case 400:return/image/i.test(m)?'DeepSeek 未能讀取這張相片，請換一張再試。':'請求有誤：'+m.slice(0,80);
+    case 422:return'參數有誤：'+m.slice(0,80);
+    case 500:case 502:case 503:return'DeepSeek 伺服器繁忙，請稍後再試。'}
+  return'AI 分析失敗：'+m.slice(0,80)};
 async function toJpeg(file,max=1280,q=.82){try{const bmp=await createImageBitmap(file);const sc=Math.min(1,max/Math.max(bmp.width,bmp.height));const c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);return await new Promise(r=>c.toBlob(b=>r(b||file),'image/jpeg',q))}catch(e){return file}}
 const blobB64=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result).split(',')[1]);f.readAsDataURL(b)});
 const blobURL=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(String(f.result));f.readAsDataURL(b)});
@@ -285,8 +289,8 @@ function foodRef(){const s=st(),seen=new Set(),out=[];
   recentFoods(40).concat((s.custom||[])).concat(FOODS.filter(f=>f.cat==='known'||f.cat==='pack')).forEach(f=>{if(seen.has(f.n))return;seen.add(f.n);out.push(`${f.n}|${f.u}|${r1(f.k)}/${r1(f.p)}/${r1(f.c)}/${r1(f.f)}`)});
   return out.slice(0,120).join('\n')}
 async function aiFood(blobs,note,signal){
-  const parts=[];for(const b of blobs)parts.push({inline_data:{mime_type:'image/jpeg',data:await blobB64(b)}});
-  parts.push({text:`你是營養估算助手。${blobs.length?'相片是用戶這一餐的食物，可能有幾張。':'用戶用文字描述了這一餐。'}請辨認每樣食物，估算他實際吃的份量。
+  const parts=[];for(const b of blobs)parts.push({type:'image_url',image_url:{url:await blobURL(b)}});
+  parts.push({type:'text',text:`你是營養估算助手。${blobs.length?'相片是用戶這一餐的食物，可能有幾張。':'用戶用文字描述了這一餐。'}請辨認每樣食物，估算他實際吃的份量。
 規則：
 - 用香港家用份量單位：碗、掌心（熟肉約100g）、隻、片、湯匙、茶匙、杯、件、盒、碟、包。
 - 每樣食物一個項目。外賣、茶餐廳或明顯有油光的菜，另加一項「食油」（1茶匙=40kcal，脂肪4.5g）。
@@ -296,18 +300,18 @@ ${foodRef()}
 ${note?'- 用戶補充：'+note.slice(0,300):''}
 只回覆 JSON：{"items":[{"n":"白飯","u":"1碗（約200g）","q":1,"k":260,"p":5,"c":57,"f":0.5}],"comment":"一句說明最不確定的地方"}
 沒有食物時 items 為空陣列，comment 說明原因。`});
-  const r=await gemini(parts,{signal});const num=v=>{v=+v;return isFinite(v)&&v>=0?v:0};
+  const r=await deepseek(parts,{signal});const num=v=>{v=+v;return isFinite(v)&&v>=0?v:0};
   return{items:(Array.isArray(r&&r.items)?r.items:[]).slice(0,20).map(x=>({n:String(x.n||'食物').slice(0,40),u:String(x.u||'1份').slice(0,30),q:Math.max(0.25,num(x.q)||1),k:num(x.k),p:num(x.p),c:num(x.c),f:num(x.f),on:true})).filter(x=>x.k>0||x.p>0),comment:String(r&&r.comment||'').slice(0,200)};
 }
 async function aiRecipes(rem){
   const b=st().body||{};
-  const r=await gemini([{text:`你是香港的營養師。用戶正在減脂，今天尚餘 ${r0(rem.k)} kcal、蛋白質 ${r0(rem.p)} g、碳水 ${r0(rem.c)} g、脂肪 ${r0(rem.f)} g。${(b.diet||[]).length?'飲食限制：'+b.diet.join('、')+'。':''}
+  const r=await deepseek([{type:'text',text:`你是香港的營養師。用戶正在減脂，今天尚餘 ${r0(rem.k)} kcal、蛋白質 ${r0(rem.p)} g、碳水 ${r0(rem.c)} g、脂肪 ${r0(rem.f)} g。${(b.diet||[]).length?'飲食限制：'+b.diet.join('、')+'。':''}
 推薦 3 個在香港容易做或容易買到的下一餐，熱量不超過尚餘熱量，優先補足蛋白質。名稱和材料用繁體中文書面語，簡潔。
 只回覆 JSON：{"recipes":[{"n":"名稱","k":500,"p":40,"c":50,"f":12,"ing":["材料和份量"],"how":"一至兩句做法或點餐方法"}]}`}]);
   return (r&&Array.isArray(r.recipes)?r.recipes:[]).slice(0,3);
 }
 async function aiReview(){
-  const r=await gemini([{text:`你是減脂教練。以下是用戶近四星期的記錄摘要。請用繁體中文書面語，簡潔地：
+  const r=await deepseek([{type:'text',text:`你是減脂教練。以下是用戶近四星期的記錄摘要。請用繁體中文書面語，簡潔地：
 1. 用兩三句總結進度（體重趨勢、熱量和蛋白質是否達標、訓練次數）。
 2. 給出每日目標建議（kcal、蛋白質、碳水、脂肪 g）。規則：每星期減 0.3–0.5 kg 維持；超過 0.8 kg 每天加 150–200 kcal；停滯兩星期而腰圍無變化，每天減 100–150 kcal 或增加活動量；蛋白質約每公斤體重 1.8–2.2 g。
 只回覆 JSON：{"summary":"…","tips":["…","…"],"targets":{"k":2100,"p":160,"c":200,"f":70}}
@@ -547,7 +551,7 @@ ${S.mode==='cloud'&&S.team&&SH.blobs.length?`<label class="row sm"><input type="
   b.innerHTML=`<label class="drop">${SH.urls.length?`<span class="photo-prev">${SH.urls.map(u=>`<img src="${esc(u)}" alt="">`).join('')}</span>`:`${ic('camera',32,1.5)}<span class="sm mute">拍照或選擇相片</span>`}<input type="file" id="phfile" accept="image/*" multiple aria-label="選擇相片"></label>
 <div class="seg">${seg}</div>
 <div class="fld">${ic('pencil',18)}<input id="phnote" placeholder="補充，例如：飯吃了一半" value="${esc(SH.note)}"></div>
-${hasKey?`<button class="btn wide" data-a="phgo" ${(SH.blobs.length||SH.note)&&!SH.busy?'':'disabled'}>${ic('sparkle',18)}AI 分析</button>`:`<div class="banner">${ic('sparkle',20)}<div style="flex:1"><b>未設定 Gemini 金鑰</b><p class="sm mute">到設定填寫後，即可用 AI 估算熱量。也可以把相片傳給 Claude，再用匯入碼加入。</p><button class="btn sm" style="margin-top:8px" data-a="settings">打開設定</button></div></div>`}
+${hasKey?`<button class="btn wide" data-a="phgo" ${(SH.blobs.length||SH.note)&&!SH.busy?'':'disabled'}>${ic('sparkle',18)}AI 分析</button>`:`<div class="banner">${ic('sparkle',20)}<div style="flex:1"><b>未設定 DeepSeek 金鑰</b><p class="sm mute">到設定填寫後，即可用 AI 估算熱量。也可以把相片傳給 Claude，再用匯入碼加入。</p><button class="btn sm" style="margin-top:8px" data-a="settings">打開設定</button></div></div>`}
 ${out}`;
 }
 async function runPhoto(){SH.busy=true;SH.err='';SH.res=null;renderPhoto();SH.ctl=new AbortController();
@@ -580,7 +584,7 @@ function openSupp(){const dd=day(S.sel);SH={mode:'supp'};const L=[['cr','一水�
 /* --- 推薦菜譜 --- */
 async function openRecipes(){const d=S.sel,t=totals(day(d)),T=st().targets,rem={k:Math.max(0,T.k-t.k),p:Math.max(0,T.p-t.p),c:Math.max(0,T.c-t.c),f:Math.max(0,T.f-t.f)};
   SH={mode:'recipes'};const head=shHead(`<span class="row">${ic('sparkle',22)}推薦下一餐</span>`);
-  if(!aiKey()){showSheet(head+`<div class="sh-b"><div class="banner">${ic('sparkle',20)}<div style="flex:1">需要 Gemini 金鑰。<button class="btn sm" style="margin-top:8px" data-a="settings">打開設定</button></div></div></div>`);return}
+  if(!aiKey()){showSheet(head+`<div class="sh-b"><div class="banner">${ic('sparkle',20)}<div style="flex:1">需要 DeepSeek 金鑰。<button class="btn sm" style="margin-top:8px" data-a="settings">打開設定</button></div></div></div>`);return}
   const cache=lsGet('mw-rec');
   const show=list=>showSheet(head+`<div class="sh-b">${list.length?list.map(r=>`<div class="card stack" style="gap:6px"><div class="between"><b>${esc(r.n)}</b><span class="num">${r0(r.k)}<small class="mute"> kcal</small></span></div><p class="sm mute">蛋白質 ${r0(r.p)} g · 碳水 ${r0(r.c)} g · 脂肪 ${r0(r.f)} g</p><p class="sm">${(r.ing||[]).map(esc).join('、')}</p><p class="sm mute">${esc(r.how||'')}</p></div>`).join(''):'<p class="empty">沒有結果</p>'}<button class="btn wide" data-a="recagain">${ic('sparkle',18)}換一批</button></div>`);
   if(cache&&cache.d===d&&cache.k===r0(rem.k)&&!SH.force){show(cache.list);return}
@@ -658,7 +662,7 @@ function openTeam(){const t=S.teamDoc;if(!t)return;SH={mode:'team'};const owner=
 <div class="card between"><span><span class="tiny mute" style="display:block">邀請碼</span><b class="num" style="font-size:26px;letter-spacing:.06em">${fmtCode(S.team)}</b></span><button class="btn sm" data-a="copycode">${ic('copy',16)}複製</button></div>
 <p class="sm mute">把邀請碼傳給朋友，他們登入後在「好友」頁輸入即可加入。</p>
 <div class="list">${(t.members||[]).map(m=>{const p=m===S.uid?S.prof:S.mates[m]||{};return `<div class="li">${avatar(p,32)}<span class="t"><b>${esc(m===S.uid?'我':p.name||'…')}</b>${m===t.owner?'<small>建立者</small>':''}</span></div>`}).join('')}</div>
-<div class="card stack"><div class="between"><span><b class="sm">分享我的 Gemini 金鑰</b><small class="tiny mute" style="display:block">未有金鑰的隊友可借用，額度共用</small></span><button class="btn sm ${shared?'pri':''}" data-a="sharekey" data-on="${shared?0:1}">${shared?'已分享':'分享'}</button></div></div>
+<div class="card stack"><div class="between"><span><b class="sm">分享我的 DeepSeek 金鑰</b><small class="tiny mute" style="display:block">未有金鑰的隊友可借用，費用從你的餘額扣除</small></span><button class="btn sm ${shared?'pri':''}" data-a="sharekey" data-on="${shared?0:1}">${shared?'已分享':'分享'}</button></div></div>
 <button class="btn danger wide" data-a="leaveteam">${ic('logout',18)}離開小隊</button></div>`)}
 /* ===== 訓練 ===== */
 const showIllo=n=>{const v=S.illo[n];return v===undefined?!!lsGet('mw-illo-def'):v};
@@ -790,10 +794,11 @@ ${seg('font',[['Manrope','Manrope'],['Outfit','Outfit'],['DM Sans','DM Sans'],['
 ${UI.mascot==='custom'&&UI.showMascot?`<label class="btn sm" style="position:relative">${ic('upload',16)}上載圖片或 GIF<input type="file" id="mascotfile" accept="image/*" style="position:absolute;inset:0;opacity:0"></label>`:''}
 <label class="row sm"><input type="checkbox" id="illodef" ${lsGet('mw-illo-def')?'checked':''} style="width:20px;height:20px;accent-color:var(--acc)"> 訓練動作預設顯示示例圖</label></div>
 
-<b class="row">${ic('sparkle',20)}Gemini AI</b>
-<div class="card stack"><p class="sm mute">用於拍照估算、推薦菜譜和檢討。到 aistudio.google.com 免費取得金鑰。</p>
-<form id="keyf" class="row"><span class="fld" style="flex:1"><input name="key" type="password" value="${esc(s.aiKey||'')}" placeholder="${S.teamKey?'正使用小隊的金鑰':'貼上金鑰'}" autocomplete="off" aria-label="Gemini 金鑰"></span><button class="btn sm">儲存</button></form>
-<div class="between"><span class="tiny mute">型號：${esc(lsGet('mw-model')||'自動選擇')}</span><button class="btn sm" data-a="testai">測試</button></div></div>
+<b class="row">${ic('sparkle',20)}DeepSeek AI</b>
+<div class="card stack"><p class="sm mute">用於拍照估算、推薦菜譜和檢討。到 platform.deepseek.com 充值，再建立 API 金鑰（sk- 開頭）。估算一次約港幣一仙。</p>
+${isOldKey(s.aiKey)?'<p class="sm bad-t">現在儲存的是 Gemini 金鑰，香港用不到，請換成 DeepSeek 金鑰。</p>':''}
+<form id="keyf" class="row"><span class="fld" style="flex:1"><input name="key" type="password" value="${esc(isOldKey(s.aiKey)?'':(s.aiKey||''))}" placeholder="${S.teamKey&&!isOldKey(S.teamKey)?'正使用小隊的金鑰':'貼上 sk- 開頭的金鑰'}" autocomplete="off" aria-label="DeepSeek 金鑰"></span><button class="btn sm">儲存</button></form>
+<div class="between"><span class="tiny mute">型號：${DS_MODEL}${lsGet('mw-dsbal')?' · 餘額 '+esc(lsGet('mw-dsbal')):''}</span><button class="btn sm" data-a="testai">測試</button></div></div>
 
 <b class="row">${ic('cloud',20)}雲端與帳戶</b>
 <div class="card stack">${cloud?`<p class="sm">已登入，記錄會同步到雲端。</p><button class="btn sm" data-a="logout">${ic('logout',16)}登出</button>`
@@ -812,7 +817,7 @@ ${cloud&&old?`<button class="btn sm pri" data-a="migrate">${ic('upload',16)}把�
 
 <details class="card"><summary class="between" style="cursor:pointer;list-style:none;min-height:36px"><b class="sm">份量估算參考</b>${ic('down',18)}</summary><table class="tbl" style="margin-top:8px"><tbody>
 <tr><td>1 掌心</td><td>熟肉／魚約 100 g</td></tr><tr><td>1 碗飯（平碗）</td><td>約 200 g、260 kcal</td></tr><tr><td>1 拳頭</td><td>約 150 g 熟菜或 250 ml</td></tr><tr><td>1 拇指</td><td>約 1 湯匙醬汁</td></tr><tr><td>1 茶匙油</td><td>約 40 kcal</td></tr><tr><td>燕麥 1 湯匙</td><td>約 10 g</td></tr></tbody></table><p class="tiny mute">外賣及茶餐廳通常多 1–3 茶匙油，可另加「食油」。</p></details>
-<p class="tiny mute" style="text-align:center">Myworkout 2.0</p></div>`,true)}
+<p class="tiny mute" style="text-align:center">Myworkout 2.1</p></div>`,true)}
 /* ===== 畫面 ===== */
 const VIEWS={today:vToday,stats:vStats,friends:vFriends,train:vTrain};
 let pend=false;
@@ -912,7 +917,7 @@ applytgt:b=>{const t=JSON.parse(b.dataset.t);saveSt({targets:{k:t.k,p:t.p,c:t.c,
 review:async()=>{const o=$('#revout');o.innerHTML='<div class="banner"><span class="ai-spin"></span>AI 分析中…</div>';
   try{const r=await aiReview();const t=r&&r.targets||{};o.innerHTML=`<p class="sm">${esc(r.summary||'')}</p>${(r.tips||[]).length?`<ul class="sm" style="margin:6px 0;padding-left:18px">${r.tips.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${t.k?`<div class="between"><span class="sm num">${r0(t.k)} kcal · P ${r0(t.p)} · C ${r0(t.c)} · F ${r0(t.f)}</span><button class="btn sm pri" data-a="applytgt" data-t='${esc(JSON.stringify({k:r0(t.k),p:r0(t.p),c:r0(t.c),f:r0(t.f)}))}'>採用</button></div>`:''}`}
   catch(e){o.innerHTML=`<p class="sm bad-t">${esc(aiErr(e))}</p>`}},
-testai:async b=>{b.disabled=true;try{lsSet('mw-models',null);const r=await gemini([{text:'只回覆 JSON：{"ok":true}'}]);toast(r&&r.ok?'Gemini 運作正常（'+lsGet('mw-model')+'）':'有回應，但格式不符')}catch(e){toast(aiErr(e))}b.disabled=false;if(SH.mode==='settings')renderSettings()},
+testai:async b=>{b.disabled=true;try{const bal=await dsBalance();lsSet('mw-dsbal',bal.txt||null);const r=await deepseek('只回覆 JSON：{"ok":true}',{maxTokens:30});toast(r&&r.ok?'DeepSeek 運作正常'+(bal.txt?'，餘額 '+bal.txt:''):'有回應，但格式不符')}catch(e){toast(aiErr(e))}b.disabled=false;if(SH.mode==='settings')renderSettings()},
 logout:b=>confirm2(b,async()=>{closeSheet();lsSet('mw-localonly',null);await FB.signOut(S.auth)}),
 gologin:()=>{lsSet('mw-localonly',null);closeSheet();if(S.auth){S.mode='login';render(true)}else boot()},
 savecfg:()=>{let c;try{c=JSON.parse($('#fbcfg').value.trim().replace(/^[^{]*/,'').replace(/;?\s*$/,'').replace(/(\w+)\s*:/g,'"$1":').replace(/""/g,'"').replace(/'/g,'"'))}catch(e){toast('格式不正確');return}if(!c.apiKey||!c.projectId){toast('缺少 apiKey 或 projectId');return}lsSet('mw-fbconfig',c);location.reload()},
@@ -957,7 +962,7 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   if(f.id==='tgtf'){const t={k:num('k'),p:num('p'),c:num('c'),f:num('f')};if(!(t.k>0&&t.p>0)){toast('請填寫熱量和蛋白質');return}await saveSt({targets:t,water:num('water')||2500,steps:num('steps')||7000});syncProfTargets();toast('已更新目標');return}
   if(f.id==='bodyplan'){const b={sex:f.sex.value,age:num('age'),h:num('h'),w:num('w'),act:f.act.value,speed:f.speed.value};if(!(b.age>10&&b.h>100&&b.w>30)){toast('請檢查資料');return}
     const t=calcTargets(b);saveSt({body:b});$('#calcout').innerHTML=`<div class="banner" style="flex-direction:column"><span class="sm">維持熱量約 ${fmtN(t.tdee)} kcal，建議：</span><span class="num">${fmtN(t.k)} kcal · P ${t.p} · C ${t.c} · F ${t.f} · 水 ${r1(t.water/1000)} L</span><button type="button" class="btn sm pri" data-a="applytgt" data-t='${esc(JSON.stringify(t))}'>採用</button></div>`;return}
-  if(f.id==='keyf'){await saveSt({aiKey:f.key.value.trim()});lsSet('mw-models',null);lsSet('mw-model',null);toast('已儲存金鑰');return}
+  if(f.id==='keyf'){const k=f.key.value.trim();if(isOldKey(k)){toast('這是 Gemini 金鑰，請貼上 DeepSeek 金鑰（sk- 開頭）');return}await saveSt({aiKey:k});lsSet('mw-dsbal',null);lsSet('mw-models',null);lsSet('mw-model',null);toast(k?'已儲存金鑰，可按「測試」檢查':'已清除金鑰');if(SH.mode==='settings')renderSettings();return}
   if(f.id==='proff'){const n=f.name.value.trim().slice(0,12);if(n){await saveProf({name:n});toast('已更新');renderSettings()}return}
   if(f.id==='joinf'){joinTeam(f.code.value);return}
   if(f.id==='exnamef'){const n=f.n.value.trim();if(n)libAdd(null,n);return}
