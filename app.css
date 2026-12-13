@@ -173,3 +173,10 @@ p{margin:0}
 .tbl th{font-size:12px;font-weight:500;color:rgba(var(--ink),.55)}
 .tbl .r{text-align:right;white-space:nowrap}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.li button.t{text-align:left;align-items:stretch;min-height:44px;justify-content:center}
+.phx{position:relative;display:block}
+.phx .ib{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.55);color:#fff}
+#toast.act{pointer-events:auto;display:flex;align-items:center;gap:14px}
+#toast .tu{color:var(--acc);font-weight:700;min-height:32px;padding:0 2px}
+.meal span svg{vertical-align:-2px;opacity:.7}
+#toast .tu{white-space:nowrap;flex:none}
